@@ -10,6 +10,9 @@ export default async function HomePage() {
   const visibleRoundIndexes = ledger.rounds
     .map((_, index) => index)
     .filter((index) => stats.roundTotals[index] > 0);
+  const membersByTotal = ledger.members
+    .map((member, index) => ({ member, index }))
+    .sort((a, b) => stats.memberTotals[b.index] - stats.memberTotals[a.index]);
   const maxRound = Math.max(...visibleRoundIndexes.map((index) => stats.roundTotals[index]), 1);
   const maxMember = Math.max(...stats.memberTotals, 1);
 
@@ -61,7 +64,7 @@ export default async function HomePage() {
         <article className="panel">
           <h2>Total paid by member</h2>
           <div className="bar-list">
-            {ledger.members.map((member, index) => {
+            {membersByTotal.map(({ member, index }) => {
               const amount = stats.memberTotals[index] ?? 0;
               const width = (amount / maxMember) * 100;
               return (
@@ -94,7 +97,7 @@ export default async function HomePage() {
               </tr>
             </thead>
             <tbody>
-              {ledger.members.map((member, index) => (
+              {membersByTotal.map(({ member, index }) => (
                 <tr key={member.name}>
                   <td className="name-cell">{member.name}</td>
                   {visibleRoundIndexes.map((roundIndex) => {
