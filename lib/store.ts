@@ -1,72 +1,105 @@
-import { promises as fs } from "fs";
-import path from "path";
-import { seedLedger } from "./seed";
 import { normalizeLedger } from "./stats";
 import type { Ledger } from "./types";
 
-const LOCAL_PATH = path.join(process.cwd(), ".data", "ledger.json");
-const BLOB_PATH = "shepherds/ledger.json";
+const SHEET_CSV_URL =
+  "https://docs.google.com/spreadsheets/d/10Yaoj-AjV9RlULSSkz99y027FHCc3LRcg4tw3MtH4sw/export?format=csv&gid=0";
 
-type BlobAccess = "public" | "private";
+function parseCsv(content: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
 
-function blobAccess(): BlobAccess | null {
-  if (process.env.BLOB_READ_WRITE_TOKEN) return "public";
-  if (process.env.BLOB_STORE_ID) return "private";
-  return null;
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index];
+    if (quoted) {
+      if (character === '"' && content[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        field += character;
+      }
+    } else if (character === '"' && field === "") {
+      quoted = true;
+    } else if (character === ",") {
+      row.push(field);
+      field = "";
+    } else if (character === "\n" || character === "\r") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+      if (character === "\r" && content[index + 1] === "\n") index += 1;
+    } else {
+      field += character;
+    }
+  }
+
+  if (quoted) throw new Error("The Google Sheet CSV contains an unfinished quoted field.");
+  if (field || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
 }
 
-async function readBlob(access: BlobAccess): Promise<Ledger | null> {
-  const { get } = await import("@vercel/blob");
-  const result = await get(BLOB_PATH, {
-    access,
-    useCache: false,
+function parseSheet(content: string): Ledger {
+  const rows = parseCsv(content);
+  const headerIndex = rows.findIndex((row) => row[0]?.trim().toLowerCase() === "member");
+  if (headerIndex < 0) {
+    throw new Error("Could not find a 'Member' header in the Google Sheet.");
+  }
+
+  const headers = rows[headerIndex];
+  const memberIndex = headers.findIndex((header) => header.trim().toLowerCase() === "member");
+  const totalIndex = headers.findIndex(
+    (header, index) => index > memberIndex && /^total\b/i.test(header.trim()),
+  );
+  if (totalIndex < 0) {
+    throw new Error("Could not find the 'Total Paid' column in the Google Sheet.");
+  }
+
+  const roundColumns = headers
+    .map((header, index) => ({ index, label: header.trim().replace(/\s*\(ksh\)\s*$/i, "") }))
+    .filter(({ index, label }) => index > memberIndex && index < totalIndex && label);
+  if (roundColumns.length === 0) {
+    throw new Error("Could not find any round columns in the Google Sheet.");
+  }
+
+  const members: Ledger["members"] = [];
+  for (const row of rows.slice(headerIndex + 1)) {
+    const name = row[memberIndex]?.trim() ?? "";
+    if (!name) continue;
+    if (/^(?:grand\s+)?total\b/i.test(name)) break;
+
+    const amounts = roundColumns.map(({ index, label }) => {
+      const raw = row[index]?.trim() ?? "";
+      if (!raw) return 0;
+      const amount = Number(raw.replace(/,/g, "").replace(/^ksh\s*/i, ""));
+      if (!Number.isFinite(amount) || amount < 0) {
+        throw new Error(`Invalid amount for ${name} in ${label}.`);
+      }
+      return amount;
+    });
+    members.push({ name, amounts });
+  }
+
+  if (members.length === 0) {
+    throw new Error("No member rows were found in the Google Sheet.");
+  }
+
+  return normalizeLedger({
+    rounds: roundColumns.map(({ label }) => label),
+    members,
   });
-  if (!result || result.statusCode !== 200 || !result.stream) return null;
-  const text = await new Response(result.stream).text();
-  return normalizeLedger(JSON.parse(text));
 }
 
 export async function readLedger(): Promise<Ledger> {
-  const access = blobAccess();
-  if (access) {
-    try {
-      const stored = await readBlob(access);
-      if (stored) return stored;
-    } catch (error) {
-      console.error("Could not read the saved sheet", error);
-    }
-  } else {
-    try {
-      const text = await fs.readFile(LOCAL_PATH, "utf8");
-      return normalizeLedger(JSON.parse(text));
-    } catch {
-      // First run uses the spreadsheet seed.
-    }
+  const response = await fetch(SHEET_CSV_URL, { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Google Sheets returned HTTP ${response.status}.`);
   }
-  return structuredClone(seedLedger);
-}
-
-export async function writeLedger(ledger: Ledger): Promise<Ledger> {
-  const normalized = normalizeLedger(ledger);
-  const body = JSON.stringify(normalized);
-  const access = blobAccess();
-  if (access) {
-    const { put } = await import("@vercel/blob");
-    await put(BLOB_PATH, body, {
-      access,
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      contentType: "application/json",
-      cacheControlMaxAge: 0,
-    });
-    return normalized;
-  }
-  if (process.env.VERCEL) {
-    throw new Error(
-      "Saving needs a Vercel Blob store. In the Vercel project open Storage, create a Blob store, connect it, then redeploy.",
-    );
-  }
-  await fs.mkdir(path.dirname(LOCAL_PATH), { recursive: true });
-  await fs.writeFile(LOCAL_PATH, JSON.stringify(normalized, null, 2), "utf8");
-  return normalized;
+  return parseSheet(await response.text());
 }
