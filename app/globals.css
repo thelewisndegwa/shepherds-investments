@@ -177,6 +177,10 @@ nav {
   margin-bottom: 16px;
 }
 
+.table-hint {
+  display: none;
+}
+
 .column-chart {
   display: flex;
   align-items: stretch;
@@ -289,11 +293,16 @@ td:first-child,
   text-align: left;
   position: sticky;
   left: 0;
+  z-index: 1;
 }
 
 thead th:first-child,
 tfoot th:first-child {
   border-radius: 10px 0 0 10px;
+}
+
+thead th:first-child {
+  z-index: 2;
 }
 
 thead th:last-child,
@@ -460,5 +469,31 @@ tbody .icon-btn {
 
   .bar-amount {
     text-align: left;
+  }
+}
+
+@media (max-width: 640px) {
+  .table-panel {
+    border-color: #465b8e;
+  }
+
+  .table-hint {
+    display: block;
+    margin: -8px 0 12px;
+    color: #c5d0ff;
+    font-size: 13px;
+  }
+
+  .table-scroll {
+    overflow-x: auto;
+    border: 1px solid #39486c;
+    border-radius: 12px;
+    background: #10172a;
+    scrollbar-color: #7185c9 #1a2238;
+    scrollbar-width: thin;
+  }
+
+  .table-scroll td:first-child {
+    box-shadow: 5px 0 10px rgba(11, 16, 32, 0.6);
   }
 }

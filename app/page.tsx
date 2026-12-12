@@ -80,9 +80,10 @@ export default async function HomePage() {
       </section>
 
       <section className="panel table-panel">
-        <h2>All payments</h2>
+        <h2>Payments by member and round</h2>
+        <p className="table-hint">Swipe horizontally to see every round and the totals.</p>
         <div className="table-scroll">
-          <table>
+          <table aria-label="Payments by member and round">
             <thead>
               <tr>
                 <th>Member</th>
