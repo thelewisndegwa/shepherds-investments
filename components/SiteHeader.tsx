@@ -16,9 +16,6 @@ export function SiteHeader({ current }: { current: "dashboard" | "admin" }) {
         <Link href="/" className={current === "dashboard" ? "nav-btn active" : "nav-btn"}>
           Dashboard
         </Link>
-        <Link href="/admin" className={current === "admin" ? "nav-btn active" : "nav-btn"}>
-          Admin
-        </Link>
       </nav>
     </header>
   );
